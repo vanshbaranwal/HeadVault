@@ -1,6 +1,5 @@
 import { marked } from "marked";
 import { markedTerminal } from "marked-terminal";
-import { read } from "node:fs";
 
 
 let ready = false;

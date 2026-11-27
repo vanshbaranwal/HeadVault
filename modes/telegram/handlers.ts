@@ -4,10 +4,18 @@ import { welcome } from "./constants.ts";
 import { clip, commandArg } from "./text.ts";
 import { runAgent, runAsk, runPlanSteps } from "./agent-run.ts";
 import { generatePlan } from "../plan/planner.ts";
-import { select } from "@clack/prompts";
 import { planKeyboard, planMessage, planSessions, refreshPlanUi, type PlanSession } from "./plan-session.ts";
 import { approvalDiff, approvalSessions } from "./approval-session.ts";
-import { constrainedMemory } from "node:process";
+
+function reportFailure(
+    ctx: { reply: (text: string) => Promise<unknown> },
+    action: string,
+    error: unknown,
+): void {
+    console.error(error);
+    const detail = error instanceof Error ? error.message : String(error);
+    void ctx.reply(clip(`❌ ${action} failed.\n${detail}`, 1000)).catch(console.error);
+}
 
 
 export function registerHandlers(bot: Telegraf){
@@ -25,8 +33,8 @@ export function registerHandlers(bot: Telegraf){
                 parse_mode: "Markdown",
             });
 
-            await ctx.reply("🔍 researching yourquestion....");
-            void runAsk(ctx, q).catch(console.error);
+            await ctx.reply("🔍 researching your question...");
+            void runAsk(ctx, q).catch((error) => reportFailure(ctx, "Ask", error));
     });
 
     bot.command("agent", async(ctx) => {
@@ -34,7 +42,9 @@ export function registerHandlers(bot: Telegraf){
         const goal = commandArg(ctx.message.text, "agent");
         if(!goal) return ctx.reply("usage : `/agent <task description>`", { parse_mode: "Markdown" });
         await ctx.reply("🤖 agent is working on your task.......");
-        void runAgent(ctx, ctx.chat.id, goal).catch(console.error);
+        void runAgent(ctx, ctx.chat.id, goal).catch((error) =>
+            reportFailure(ctx, "Agent", error),
+        );
     });
 
     bot.command("plan", async(ctx) => {
@@ -51,9 +61,9 @@ export function registerHandlers(bot: Telegraf){
         void(async () => {
             const plan = await generatePlan(goal);
             const session: PlanSession = { plan, selected: new Set(plan.steps.map((s) => s.id)) }
-            await ctx.reply(planMessage(session), { parse_mode: "Markdown", ...planKeyboard(session) });
+            await ctx.reply(planMessage(session), planKeyboard(session));
             planSessions.set(ctx.chat.id, session);
-        })().catch(console.error)
+        })().catch((error) => reportFailure(ctx, "Plan generation", error));
     });
 
     bot.action(/^plan_toggle:(.+)$/, async(ctx) => {
@@ -61,7 +71,7 @@ export function registerHandlers(bot: Telegraf){
         const s = planSessions.get(ctx.chat!.id);
         if(!s) return ctx.answerCbQuery();
 
-        const id = ctx.match[1]!;
+        const id = ctx.match[1]!.trim();
         if(s.selected.has(id)) s.selected.delete(id);
         else(s.selected.add(id));
 
@@ -93,7 +103,7 @@ export function registerHandlers(bot: Telegraf){
         if(!s) return ctx.answerCbQuery();
 
         const steps = s.plan.steps.filter((step) => s.selected.has(step.id));
-        if(steps.length === 0) return ctx.answerCbQuery();
+        if(steps.length === 0) return ctx.answerCbQuery("Select at least one step.");
 
         const { plan } = s;
         planSessions.delete(ctx.chat!.id);
@@ -101,7 +111,9 @@ export function registerHandlers(bot: Telegraf){
         await ctx.editMessageText(`🚀 Executing ${steps.length} step(s)…\n\n${list}`);
         await ctx.answerCbQuery();
 
-        void runPlanSteps(ctx, ctx.chat!.id, plan, steps).catch(console.error);
+        void runPlanSteps(ctx, ctx.chat!.id, plan, steps).catch((error) =>
+            reportFailure(ctx, "Plan execution", error),
+        );
     });
 
     bot.action('approval_diff', async(ctx) => {
@@ -121,10 +133,17 @@ export function registerHandlers(bot: Telegraf){
         for(const a of s.pending) s.tracker.updateStatus(a.id, 'approved', true);
         const { errors } = s.executor.applyApprovedFromTracker();
         s.executor.clearStaging();
-        
-        await ctx.editMessageText('✅ All changes applied.');
-        await ctx.answerCbQuery('Applied!');
-        if(errors.length) console.error(errors);
+
+        if(errors.length){
+            console.error(errors);
+            await ctx.editMessageText(
+                clip(`⚠️ Finished with ${errors.length} error(s):\n${errors.join('\n')}`),
+            );
+            await ctx.answerCbQuery('Completed with errors');
+        } else{
+            await ctx.editMessageText('✅ All changes applied.');
+            await ctx.answerCbQuery('Applied!');
+        }
     });
 
     bot.action('approval_reject', async(ctx) => {
@@ -132,6 +151,9 @@ export function registerHandlers(bot: Telegraf){
         const s = approvalSessions.get(ctx.chat!.id);
         if(!s) return ctx.answerCbQuery();
 
+        approvalSessions.delete(ctx.chat!.id);
+        for(const a of s.pending) s.tracker.updateStatus(a.id, 'rejected', false);
+        s.executor.clearStaging();
         await ctx.editMessageText('❌ All changes rejected. Nothing was applied.');
         await ctx.answerCbQuery('Rejected');
     });

@@ -47,7 +47,7 @@ function createAskTools(executor: ToolExecutor){
             inputSchema: z.object({
                 path: z.string().default("."),
             }),
-            execute: async ({ path: p }) => executor.analyzeeCodeBase(p),
+            execute: async ({ path: p }) => executor.analyzeCodeBase(p),
         }),
 
         list_skills: tool({
@@ -81,7 +81,7 @@ export async function runAskMode(){
     config.tools.allowFileCreation = true;
     config.tools.allowFileModification = false;
     config.tools.allowFolderCreation = false;
-    config.tools.allowShellexecution = false;
+    config.tools.allowShellExecution = false;
 
     const tracker = new ActionTracker();
     const executor = new ToolExecutor(tracker, config);
@@ -89,7 +89,7 @@ export async function runAskMode(){
     
     const tools = {
         ...createAskTools(executor),
-        ...createWebTools(tracker)
+        ...(process.env.FIRECRAWL_API_KEY?.trim() ? createWebTools(tracker) : {}),
     };
 
     const agent = new ToolLoopAgent({
@@ -115,7 +115,7 @@ export async function runAskMode(){
         validate: (v) => {
             const s = (v ?? '').trim();
             if(!s) return 'Required';
-            if(s.includes('..') || s.includes('\\')) return 'No paths';
+            if(s.includes('..') || s.includes('\\') || s.includes('/')) return 'No paths';
             if(!s.toLowerCase().endsWith('.md')) return 'must end with .md';
         },
     });

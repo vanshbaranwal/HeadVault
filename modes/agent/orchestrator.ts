@@ -6,7 +6,6 @@ import { ToolExecutor } from "./tool-executor.ts";
 import { createAgentTools } from "./agent-tools";
 import { stepCountIs, ToolLoopAgent } from "ai";
 import { getAgentModal } from "../../ai/ai.config.ts";
-import { json } from "node:stream/consumers";
 import { renderTerminalMarkdown } from "../../tui/terminal-md.ts";
 import { runApprovalFlow } from "./approval.ts";
 

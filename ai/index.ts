@@ -1,1 +1,1 @@
-import { getAgentModal } from "./ai.config.ts";
+export { getAgentModal } from "./ai.config.ts";

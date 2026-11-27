@@ -34,7 +34,18 @@ export function approvalSummary(pending: ActionLog[]): string{
         return `📄 ${path} (${types})`;
     });
     const shellLines = shells.map((s) => `🖥 Shell: ${s.details.command}`);
-    return ['Staged changes — review before applying', '', ...fileLines, ...shellLines, '', `Total: ${pending.length} change(s)`].join('\n');
+    const shellWarning = shells.length
+        ? ['', '⚠️ Approved shell commands run with your user permissions. Review them carefully.']
+        : [];
+    return [
+        'Staged changes — review before applying',
+        '',
+        ...fileLines,
+        ...shellLines,
+        ...shellWarning,
+        '',
+        `Total: ${pending.length} change(s)`,
+    ].join('\n');
 }
 
 

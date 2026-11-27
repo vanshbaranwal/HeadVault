@@ -1,6 +1,5 @@
 import { createTwoFilesPatch } from "diff";
 import type { ActionLog } from "./types.ts";
-import { context } from "@pinecone-database/pinecone/dist/assistant/data/context";
 
 
 export function formatPatch(

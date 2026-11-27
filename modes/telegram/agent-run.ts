@@ -7,7 +7,7 @@ import { createAgentTools } from "../agent/agent-tools.ts";
 import { defaultAgentConfig, type AgentConfig } from "../agent/types.ts";
 import { createWebTools } from "../plan/web-tools.ts";
 import type { Plan, PlanStep } from "../plan/types.ts";
-import { replyMd } from "./text.ts";
+import { replyText } from "./text.ts";
 import { finishOrApprove } from "./approval-session.ts";
 
 
@@ -16,7 +16,7 @@ function readOnlyConfig(): AgentConfig{
     c.tools.allowFileCreation = false;
     c.tools.allowFileModification = false;
     c.tools.allowFolderCreation = false;
-    c.tools.allowShellexecution = false;
+    c.tools.allowShellExecution = false;
     return c;
 }
 
@@ -51,13 +51,13 @@ function createReadOnlyTools(executor: ToolExecutor){
         analyze_codebase: tool({
             description: "summarize the codebase structure",
             inputSchema: z.object({ path: z.string().default('.') }),
-            execute: async ({ path: p }) => executor.analyzeeCodeBase(p),
+            execute: async ({ path: p }) => executor.analyzeCodeBase(p),
         }),
     };
 }
 
 function extraWebTools(tracker: ActionTracker){
-    return process.env.FIRECRAWL_API_KEY ? createWebTools(tracker) : {};
+    return process.env.FIRECRAWL_API_KEY?.trim() ? createWebTools(tracker) : {};
 }
 
 export async function runAsk(ctx: { reply: (t: string, o?:object) => Promise<unknown> }, question: string){
@@ -71,7 +71,7 @@ export async function runAsk(ctx: { reply: (t: string, o?:object) => Promise<unk
     });
 
     const { text } = await agent.generate({ prompt: question });
-    await replyMd(ctx, text || ("no answer"));
+    await replyText(ctx, text || ("no answer"));
 }
 
 export async function runAgent(ctx: { reply: (t: string, o?: object) => Promise<unknown> }, chatId: number, goal: string){
@@ -84,7 +84,7 @@ export async function runAgent(ctx: { reply: (t: string, o?: object) => Promise<
         tools,
     });
     const { text } = await agent.generate({ prompt: goal });
-    if(text?.trim()) await replyMd(ctx, text.trim());
+    if(text?.trim()) await replyText(ctx, text.trim());
     await finishOrApprove(ctx, chatId, tracker, executor, "✅ done. no file changes were needed");
 }
 
@@ -100,14 +100,14 @@ export async function runPlanSteps(
     const tools = { ...createAgentTools(executor), ...extraWebTools(tracker) };
 
     for(const step of steps){
-        await ctx.reply(`🔧 executing: *${step.title}*`, { parse_mode: "Markdown" });
+        await ctx.reply(`🔧 executing: ${step.title}`);
         const prompt = [`goal: ${plan.goal}`, `step: ${step.title}`, step.description].join('\n');
         const agent = new ToolLoopAgent({
             ...agentOptions(config, 30),
             tools,
         });
         const { text } = await agent.generate({ prompt });
-        if(text?.trim()) await replyMd(ctx, text.trim());
+        if(text?.trim()) await replyText(ctx, text.trim());
     }
 
     await finishOrApprove(ctx, chatId, tracker, executor, "✅ all steps done. no file changes needed.");

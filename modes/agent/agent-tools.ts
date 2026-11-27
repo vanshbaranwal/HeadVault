@@ -1,9 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { ToolExecutor } from "./tool-executor.ts";
-import { path } from "@clack/prompts";
-import { context } from "@pinecone-database/pinecone/dist/assistant/data/context";
-import { Command } from "commander";
 
 export function createAgentTools(executor: ToolExecutor){
     return {
@@ -81,7 +78,7 @@ export function createAgentTools(executor: ToolExecutor){
             inputSchema: z.object({
                 path: z.string().default("."),
             }),
-            execute: async({ path: p }) => executor.analyzeeCodeBase(p),
+            execute: async({ path: p }) => executor.analyzeCodeBase(p),
         }),
 
         execute_shell: tool({

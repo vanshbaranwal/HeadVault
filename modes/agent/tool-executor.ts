@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { homedir } from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import type { AgentConfig, ActionLog } from "./types.ts";
 import { ActionTracker } from "./action-tracker.ts";
-import { config, configDotenv } from "dotenv";
 
 const TEXT_EXT = new Set([
     '.ts',
@@ -74,22 +73,40 @@ export class ToolExecutor{
         }
     }
 
+    private assertReadableSize(rel: string, size: number): void {
+        if(size > this.config.maxFileSizeToRead){
+            throw new Error(
+                `file exceeds read limit (${this.config.maxFileSizeToRead} bytes): ${rel}`,
+            );
+        }
+    }
+
+    private readDiskText(rel: string): string | undefined {
+        const abs = this.resolveSafe(rel);
+        if(!fs.existsSync(abs)) return undefined;
+        const stat = fs.statSync(abs);
+        if(!stat.isFile()) return undefined;
+        this.assertReadableSize(rel, stat.size);
+        return fs.readFileSync(abs, "utf8");
+    }
+
     getEffectiveText(rel: string): string | undefined {
         const key = this.norm(rel);
         if(this.deleted.has(key)) return undefined;
-        if(this.overlay.has(key)) return this.overlay.get(key);
-        const abs = this.resolveSafe(rel);
-        if(!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return undefined;
-        return fs.readFileSync(abs, 'utf8');
+        if(this.overlay.has(key)){
+            const text = this.overlay.get(key)!;
+            this.assertReadableSize(rel, Buffer.byteLength(text, "utf8"));
+            return text;
+        }
+        return this.readDiskText(rel);
     }
 
     readFile(rel: string): string {
         this.assertNotExcluded(rel, "read_file");
-        const abs = this.resolveSafe(rel);
-        if(!fs.existsSync(abs) || !fs.statSync(abs).isFile()){
+        const text = this.getEffectiveText(rel);
+        if(text === undefined){
             throw new Error(`file not found: ${rel}`);
         }
-        const text = fs.readFileSync(abs, "utf8");
         this.tracker.log({
             type: "code_analysis",
             path: this.norm(rel),
@@ -125,7 +142,7 @@ export class ToolExecutor{
         this.assertNotExcluded(rel, "modify_file");
         const before = this.getEffectiveText(rel);
         if(before ===  undefined)
-            throw new Error(`modify_file: file not founD: ${rel}`);
+            throw new Error(`modify_file: file not found: ${rel}`);
         const key = this.norm(rel);
         this.overlay.set(key, content);
         this.tracker.log({
@@ -157,7 +174,7 @@ export class ToolExecutor{
     }
 
     createFolder(rel: string): string {
-        if(!this.config.tools.allowFileCreation)
+        if(!this.config.tools.allowFolderCreation)
             throw new Error("folder creation disabled");
         this.assertNotExcluded(rel, "create_folder");
         const key = this.norm(rel);
@@ -174,7 +191,7 @@ export class ToolExecutor{
         this.assertNotExcluded(rel, "list_files");
         const abs = this.resolveSafe(rel);
         if(!fs.existsSync(abs))
-            throw new Error(`list_files: nmot found: ${rel}`);
+            throw new Error(`list_files: not found: ${rel}`);
 
         const lines: string[] = [];
         const walk = (dir: string, prefix: string) => {
@@ -228,6 +245,20 @@ export class ToolExecutor{
 
         const nameRe = regexFromGlob(globPattern.replace(/\\/g, "/"));
 
+        const matchesContent = (full: string): boolean => {
+            if(!contentQuery) return true;
+            if(!isProbablyTextFile(full)) return false;
+            const stat = fs.statSync(full);
+            if(stat.size > this.config.maxFileSizeToRead) return false;
+            return fs.readFileSync(full, "utf8").includes(contentQuery);
+        };
+
+        const addIfMatch = (full: string, relP: string, name: string) => {
+            if(!(nameRe.test(relP) || nameRe.test(name))) return;
+            if(!matchesContent(full)) return;
+            results.push(relP);
+        };
+
         const walk = (dir: string) => {
             for(const ent of fs.readdirSync(dir, { withFileTypes: true })) {
                 const full = path.join(dir, ent.name);
@@ -237,14 +268,7 @@ export class ToolExecutor{
                     .join("/");
                 if(this.excluded(relP)) continue;
                 if(ent.isDirectory()) walk(full);
-                else if(nameRe.test(relP) || nameRe.test(ent.name)) {
-                    if(contentQuery) {
-                        if(!isProbablyTextFile(full)) continue;
-                        const text = fs.readFileSync(full, "utf8");
-                        if(!text.includes(contentQuery)) continue;
-                    }
-                    results.push(relP);
-                }
+                else addIfMatch(full, relP, ent.name);
             }
         };
 
@@ -253,8 +277,8 @@ export class ToolExecutor{
             const relP = path
                 .relative(this.config.codebasePath, rootAbs)
                 .split(path.sep)
-                .join("/")
-            results.push(relP);
+                .join("/");
+            if(!this.excluded(relP)) addIfMatch(rootAbs, relP, path.basename(rootAbs));
         }
 
         const out = [...new Set(results)].sort().join("\n");
@@ -267,7 +291,7 @@ export class ToolExecutor{
         return out || "(no matches)";
     }
 
-    analyzeeCodeBase(rootRel: string): string {
+    analyzeCodeBase(rootRel: string): string {
         const rootAbs = this.resolveSafe(rootRel);
         if(!fs.existsSync(rootAbs))
             throw new Error(`analyze_codebase: not found: ${rootRel}`);
@@ -302,8 +326,9 @@ export class ToolExecutor{
     }
 
     queueShell(command: string): string {
-        if(!this.config.tools.allowShellexecution)
+        if(!this.config.tools.allowShellExecution)
             throw new Error("shell execution disabled");
+        if(!command.trim()) throw new Error("shell command is required");
         this.tracker.log({
             type: "tool_execute",
             path: "shell",
@@ -358,6 +383,9 @@ export class ToolExecutor{
         });
         if(!allowed) 
             throw new Error ("read_skill: outside skill roots");
+        const stat = fs.statSync(abs);
+        if(!stat.isFile()) throw new Error("read_skill: not a file");
+        this.assertReadableSize(skillPath, stat.size);
         const text = fs.readFileSync(abs, "utf8");
         this.tracker.log({
             type: "code_analysis",
@@ -419,8 +447,11 @@ export class ToolExecutor{
                 cwd: this.config.codebasePath,
                 encoding: "utf8",
                 maxBuffer: 16 * 1024 *1024,
+                windowsHide: true,
             });
-            if(r.status && r.status !== 0){
+            if(r.error){
+                errors.push(`shell failed: ${cmd}: ${r.error.message}`);
+            } else if(r.status !== 0){
                 errors.push(`shell exit ${r.status}: ${cmd}`);
             }
         }

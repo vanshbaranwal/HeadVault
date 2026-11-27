@@ -32,7 +32,7 @@ export interface AgentConfig{
     maxFileSizeToRead: number;
     excludePatterns: string[];
     tools: {
-        allowShellexecution: boolean;
+        allowShellExecution: boolean;
         allowFileModification: boolean;
         allowFileCreation: boolean;
         allowFolderCreation: boolean;
@@ -52,7 +52,7 @@ export const defaultAgentConfig = (): AgentConfig => ({
         '.env*',
     ],
     tools: {
-        allowShellexecution: true,
+        allowShellExecution: true,
         allowFileModification: true,
         allowFileCreation: true,
         allowFolderCreation: true,

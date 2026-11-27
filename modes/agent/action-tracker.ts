@@ -1,4 +1,3 @@
-import { date } from "@clack/prompts";
 import type { ActionLog, ActionStatus } from "./types.ts";
 import { isMutationType } from "./types.ts";
 

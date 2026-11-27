@@ -6,13 +6,13 @@ import {
     tool,
     wrapLanguageModel,
 } from 'ai';
-import { object, z } from 'zod';
+import { z } from 'zod';
 import chalk from 'chalk';
 import { getAgentModal } from "../../ai/ai.config.ts";
 import { ActionTracker } from "../agent/action-tracker.ts";
 import { ToolExecutor } from "../agent/tool-executor.ts";
 import { defaultAgentConfig } from "../agent/types.ts";
-import type { Plan, PlanStep } from "./types.ts";
+import type { PlanStep } from "./types.ts";
 import { createWebTools } from './web-tools.ts';
 
 const planSchema = z.object({
@@ -65,7 +65,7 @@ function readOnlyTools(executor: ToolExecutor){
             inputSchema: z.object({
                 path: z.string().default("."),
             }),
-            execute: async ({ path: p }) => executor.analyzeeCodeBase(p),
+            execute: async ({ path: p }) => executor.analyzeCodeBase(p),
         }),
 
         list_skills: tool({
