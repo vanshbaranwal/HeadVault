@@ -20,7 +20,9 @@ export async function runTelegramMode(){
     await bot.telegram.sendMessage(ownerId, welcome, {parse_mode: "Markdown"});
     console.log(chalk.green("sent welcome message to telegram.\n"));
 
+    let stopRequested = false;
     const stop = (signal: "SIGINT" | "SIGTERM") => {
+        stopRequested = true;
         try {
             bot.stop(signal);
         } catch {
@@ -36,6 +38,12 @@ export async function runTelegramMode(){
         await bot.launch(() => {
             console.log(chalk.green("telegram bot is running. press ctrl+c to stop.\n"));
         });
+    } catch(error) {
+        // Telegraf tries to rewrite a read-only Bun network error while its
+        // long-poll request is being aborted. An error after our own stop
+        // signal is an expected shutdown; unrelated launch errors still fail.
+        if(!stopRequested) throw error;
+        console.log(chalk.dim("telegram bot stopped.\n"));
     } finally {
         process.removeListener("SIGINT", stopOnSigint);
         process.removeListener("SIGTERM", stopOnSigterm);
